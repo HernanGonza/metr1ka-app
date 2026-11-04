@@ -1775,7 +1775,7 @@ export default function EncuestaScreen() {
     return (
       <View style={s.container}>
         <ProgressBar current={0} total={totalVisible} />
-        <ScrollView contentContainerStyle={{ padding: 24, paddingTop: 40 }}>
+        <ScrollView contentContainerStyle={{ padding: 24, paddingTop: 40, paddingBottom: 24 + insets.bottom }}>
           <Text style={s.pregLabel}>📌 Pregunta base</Text>
           <Text style={s.pregTexto}>{preguntaParticipa?.texto}</Text>
           <View style={{ gap: 10, marginTop: 8 }}>
@@ -1812,7 +1812,7 @@ export default function EncuestaScreen() {
     return (
       <View style={s.container}>
         <ProgressBar current={0} total={1} />
-        <ScrollView contentContainerStyle={{ padding: 24, paddingTop: 40 }}>
+        <ScrollView contentContainerStyle={{ padding: 24, paddingTop: 40, paddingBottom: 24 + insets.bottom }}>
           <Text style={s.pregLabel}>📋 Registrar no-respuesta</Text>
           <Text style={s.pregTexto}>¿Cuál es la razón?</Text>
           <View style={{ gap: 10, marginTop: 8 }}>
