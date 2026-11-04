@@ -766,11 +766,25 @@ function PreguntaCard({
 
       {pregunta.tipo === "opcion_multiple" && (
         <View style={{ gap: 10, marginTop: 8 }}>
-          {opciones.map((op: any) => {
+          {opciones.map((op: any, idx: number) => {
             const selId = respuesta?.opcionId ?? respuesta;
+            const grupo = (op.grupo ?? "").trim();
+            const grupoPrev = idx > 0 ? (opciones[idx - 1].grupo ?? "").trim() : "";
+            // Título de bloque: solo cuando cambia el grupo (no tocable, no es opción)
+            const tituloBloque = grupo !== "" && grupo !== grupoPrev;
             return (
+              <View key={op.id} style={{ gap: 10 }}>
+              {tituloBloque && (
+                <Text
+                  style={s.bloqueTitulo}
+                  accessible={false}
+                  importantForAccessibility="no"
+                  focusable={false}
+                >
+                  {grupo}
+                </Text>
+              )}
               <TouchableOpacity
-                key={op.id}
                 style={[s.opcionBtn, selId === op.id && s.opcionSel]}
                 onPress={() => onChange({ opcionId: op.id, texto: op.texto })}
               >
@@ -791,6 +805,7 @@ function PreguntaCard({
                   {op.texto}
                 </Text>
               </TouchableOpacity>
+              </View>
             );
           })}
         </View>
@@ -1995,6 +2010,17 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   opcionCheckSel: { borderColor: "#1a472a", backgroundColor: "#1a472a" },
+  bloqueTitulo: {
+    fontSize: 12,
+    fontWeight: "800",
+    color: "#1a472a",
+    textTransform: "uppercase",
+    letterSpacing: 0.8,
+    marginTop: 10,
+    paddingBottom: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: "#b7e4c7",
+  },
   opcionText: { fontSize: 15, color: "#333", flex: 1 },
   opcionTextSel: { color: "#1a472a", fontWeight: "700" },
   escalaGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
