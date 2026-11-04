@@ -1869,7 +1869,7 @@ export default function EncuestaScreen() {
           contentContainerStyle={{
             padding: 24,
             paddingTop: 32,
-            paddingBottom: 48,
+            paddingBottom: 48 + insets.bottom,
           }}
           keyboardShouldPersistTaps="handled"
         >
