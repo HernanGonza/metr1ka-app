@@ -165,8 +165,7 @@ export default function Home() {
   async function cargarEncuestas() {
     setLoading(true)
 
-    // Auto-asignar primero
-    await supabase.rpc('auto_asignar_encuestador')
+    // (La autoasignación de zonas se apagó: las asignaciones se hacen a mano en el panel.)
 
     // Cargar encuestas
     const { data, error } = await supabase.rpc('get_encuestas_encuestador')

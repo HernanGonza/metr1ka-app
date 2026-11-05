@@ -31,6 +31,24 @@ export interface ItemCola {
   intentos: number
 }
 
+// Tope de espera para cada llamada al servidor al guardar. Sin esto, con la
+// base colgada la app esperaba hasta que Cloudflare cortaba (522) y la pantalla
+// quedaba en "Guardando…". Si vence, la encuesta va a la cola offline; es seguro
+// porque la misma idempotency_key hace que, si el servidor igual la procesó, el
+// reintento devuelva la sesión existente en vez de duplicarla.
+export const TIMEOUT_GUARDADO_MS = 15_000
+const TIMEOUT_SYNC_MS = 20_000
+
+export function conTimeout<T>(p: PromiseLike<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('timeout')), ms)
+    Promise.resolve(p).then(
+      v => { clearTimeout(t); resolve(v) },
+      e => { clearTimeout(t); reject(e) },
+    )
+  })
+}
+
 export async function leerCola(): Promise<ItemCola[]> {
   try {
     const raw = await AsyncStorage.getItem(QUEUE_KEY)
@@ -82,7 +100,10 @@ export async function encolarRespuesta(item: Omit<ItemCola, 'id' | 'creadoEn' | 
 
 async function sincronizarItem(item: ItemCola): Promise<boolean> {
   try {
-    const { data: sesionId, error } = await supabase.rpc('guardar_encuesta_completa', {
+    // Con timeout: sincronizarCola corre bajo conLockCola, y si un request
+    // se colgara tendría tomado el lock, bloqueando a encolarRespuesta (o sea,
+    // el guardado de la siguiente encuesta).
+    const { data: sesionId, error } = await conTimeout(supabase.rpc('guardar_encuesta_completa', {
       p_asignacion_id: item.asignacion_id,
       p_latitud: item.latitud,
       p_longitud: item.longitud,
@@ -92,7 +113,7 @@ async function sincronizarItem(item: ItemCola): Promise<boolean> {
       p_iniciada_en: item.iniciada_en,
       p_idempotency_key: item.idempotency_key,
       p_completada_en_dispositivo: item.completada_en_dispositivo ?? null,
-    })
+    }), TIMEOUT_SYNC_MS)
     if (error || !sesionId) return false
 
     if (item.parcela_id) {
@@ -100,13 +121,13 @@ async function sincronizarItem(item: ItemCola): Promise<boolean> {
       // re-encolar/reintentar guardar_encuesta_completa de nuevo solo porque
       // falló el registro de la visita a la parcela. Se loguea para poder
       // detectar si esto pasa seguido, pero no cuenta como fallo del item.
-      const { error: errVisita } = await supabase.rpc('registrar_visita', {
+      const { error: errVisita } = await conTimeout(supabase.rpc('registrar_visita', {
         p_parcela_id: item.parcela_id,
         p_resultado: item.razon_no_respuesta ? 'no_responde' : 'completada',
         p_latitud: item.latitud,
         p_longitud: item.longitud,
         p_sesion_id: sesionId,
-      })
+      }), TIMEOUT_SYNC_MS)
       if (errVisita) console.warn('[offlineQueue] registrar_visita falló (best-effort):', errVisita)
     }
     return true

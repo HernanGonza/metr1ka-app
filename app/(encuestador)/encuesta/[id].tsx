@@ -28,12 +28,11 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { supabase } from "../../../lib/supabase";
 import { useAuth } from "../../../lib/auth";
-import { encolarRespuesta, sincronizarCola, cantidadPendiente, contarPendientesPorTipo, generarIdempotencyKey } from "../../../lib/offlineQueue";
+import { encolarRespuesta, sincronizarCola, cantidadPendiente, contarPendientesPorTipo, generarIdempotencyKey, conTimeout, TIMEOUT_GUARDADO_MS } from "../../../lib/offlineQueue";
 import { useGeofencing } from "../../../hooks/useGeofencing";
 import { diagnosticarGPS, type EstadoGPS, type PosicionFresca } from "../../../lib/location";
 import { AlertaUbicacion } from "../../../components/UI/AlertaUbicacion";
 import { GpsBadge } from "../../../components/UI/GpsBadge";
-import { useAutoRefetch, useRealtimeAsignaciones, useRealtimeZonasEncuesta } from "../../../lib/realtime";
 
 // ── Utilidades ───────────────────────────────────────────────────
 const { width: SW } = Dimensions.get("window");
@@ -93,6 +92,8 @@ function MapaZonaEncuestador({
   gpsActivo = false,
   onComenzar,
   onSalir,
+  onActualizarZonas,
+  actualizandoZonas = false,
   insets = { bottom: 0, top: 0, left: 0, right: 0 },
 }: {
   zonaGeojson: any;
@@ -103,6 +104,8 @@ function MapaZonaEncuestador({
   gpsActivo?: boolean;
   onComenzar: () => void;
   onSalir: () => void;
+  onActualizarZonas?: () => void;
+  actualizandoZonas?: boolean;
   insets?: { bottom: number; top: number; left: number; right: number };
 }) {
   // Calcular centro de la zona
@@ -157,7 +160,20 @@ function MapaZonaEncuestador({
             </Text>
           )}
         </View>
-        <Text style={mz.headerTitle}>Tu zona asignada</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+          <Text style={[mz.headerTitle, { marginBottom: 0 }]}>Tu zona asignada</Text>
+          {onActualizarZonas && (
+            <TouchableOpacity
+              onPress={onActualizarZonas}
+              disabled={actualizandoZonas}
+              style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 100, backgroundColor: 'rgba(255,255,255,0.18)', opacity: actualizandoZonas ? 0.6 : 1 }}
+            >
+              <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>
+                {actualizandoZonas ? 'Actualizando…' : '🔄 Actualizar zonas'}
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
 
         {/* Stats: completadas / no respuesta / total */}
         {estadoCalle && (
@@ -1253,9 +1269,14 @@ export default function EncuestaScreen() {
   // para que usen la versión actual de refrescarZonas.
   const refrescarZonasRef = useRef(refrescarZonas);
   refrescarZonasRef.current = refrescarZonas;
-  useAutoRefetch(() => { refrescarZonasRef.current(); }, 30_000);
-  useRealtimeAsignaciones(perfil?.id || '', () => { refrescarZonasRef.current(); }, '-mapa');
-  useRealtimeZonasEncuesta(id || '', () => { refrescarZonasRef.current(); });
+  // Sin sondeo ni realtime: las zonas se actualizan solo cuando el encuestador
+  // toca "Actualizar zonas" (una única consulta a pedido).
+  const [actualizandoZonas, setActualizandoZonas] = useState(false);
+  async function actualizarZonas() {
+    if (actualizandoZonas) return;
+    setActualizandoZonas(true);
+    try { await refrescarZonasRef.current(); } finally { setActualizandoZonas(false); }
+  }
 
   // Asignación nueva → recargar cuota/contadores con el id vigente.
   useEffect(() => {
@@ -1560,9 +1581,10 @@ export default function EncuestaScreen() {
       let enviado = false;
       const idempotencyKey = generarIdempotencyKey();
       try {
-        const { data: sesionId, error } = await supabase.rpc(
-          "guardar_encuesta_completa",
-          {
+        // Con timeout: si el servidor no contesta en TIMEOUT_GUARDADO_MS, esto
+        // lanza y la encuesta cae a la cola offline (misma idempotencyKey).
+        const { data: sesionId, error } = await conTimeout(
+          supabase.rpc("guardar_encuesta_completa", {
             p_asignacion_id: asignacion,
             p_latitud: lat,
             p_longitud: lng,
@@ -1572,17 +1594,21 @@ export default function EncuestaScreen() {
             p_iniciada_en: iniciadaEn,
             p_idempotency_key: idempotencyKey,
             p_completada_en_dispositivo: completadaEnDispositivo,
-          },
+          }),
+          TIMEOUT_GUARDADO_MS,
         );
         if (!error && sesionId) {
           if (parcela?.parcela_id) {
-            await supabase.rpc("registrar_visita", {
-              p_parcela_id: parcela.parcela_id,
-              p_resultado: razon ? "no_responde" : "completada",
-              p_latitud: lat,
-              p_longitud: lng,
-              p_sesion_id: sesionId,
-            });
+            await conTimeout(
+              supabase.rpc("registrar_visita", {
+                p_parcela_id: parcela.parcela_id,
+                p_resultado: razon ? "no_responde" : "completada",
+                p_latitud: lat,
+                p_longitud: lng,
+                p_sesion_id: sesionId,
+              }),
+              TIMEOUT_GUARDADO_MS,
+            );
           }
           enviado = true;
         }
@@ -1677,8 +1703,17 @@ export default function EncuestaScreen() {
         </Text>
         <Text style={{ fontSize: 14, color: "#555", textAlign: "center", lineHeight: 20, marginBottom: 24 }}>
           Tu coordinador te sacó de todas las zonas de esta encuesta, así que no podés tomar encuestas nuevas.
-          Si se te asigna una zona, vas a poder seguir desde acá sin salir.
+          Si tu coordinador te asigna una zona, tocá "Actualizar zonas" para verla.
         </Text>
+        <TouchableOpacity
+          onPress={actualizarZonas}
+          disabled={actualizandoZonas}
+          style={{ backgroundColor: "#fff", borderWidth: 1.5, borderColor: "#1a472a", paddingVertical: 14, paddingHorizontal: 32, borderRadius: 12, marginBottom: 12, opacity: actualizandoZonas ? 0.6 : 1 }}
+        >
+          <Text style={{ color: "#1a472a", fontWeight: "700", fontSize: 15 }}>
+            {actualizandoZonas ? "Actualizando…" : "🔄 Actualizar zonas"}
+          </Text>
+        </TouchableOpacity>
         <TouchableOpacity
           onPress={() => router.back()}
           style={{ backgroundColor: "#1a472a", paddingVertical: 14, paddingHorizontal: 32, borderRadius: 12 }}
@@ -1708,6 +1743,8 @@ export default function EncuestaScreen() {
         gpsActivo={gpsActivo}
         onComenzar={comenzarEncuesta}
         onSalir={() => router.back()}
+        onActualizarZonas={actualizarZonas}
+        actualizandoZonas={actualizandoZonas}
         insets={insets}
       />
     );

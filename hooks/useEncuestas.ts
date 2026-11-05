@@ -37,7 +37,6 @@ export function useEncuestasEncuestador(
   const [encuestas, setEncuestas] = useState<any[]>([])
   const [loading, setLoading]     = useState(true)
   const encuestasIdsRef           = useRef<string[]>([])
-  const autoAsignadoRef           = useRef(false)
 
   useEffect(() => {
     if (!encuestadorId) return
@@ -77,12 +76,6 @@ export function useEncuestasEncuestador(
 
   async function autoAsignarYCargar() {
     setLoading(true)
-
-    if (!autoAsignadoRef.current) {
-      const { error: errAuto } = await supabase.rpc('auto_asignar_encuestador')
-      if (errAuto) console.error('auto_asignar_encuestador:', errAuto.message)
-      else autoAsignadoRef.current = true
-    }
 
     const { data, error } = await supabase.rpc('get_encuestas_encuestador')
     if (error) {
