@@ -113,7 +113,8 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <Stack screenOptions={{ headerShown: false, gestureEnabled: false, animation: 'fade' }} />
-      <MensajeOverlay />
+      {/* Mensajes a pantalla completa DESACTIVADOS (no se usan). Para reactivar: descomentar. */}
+      {/* <MensajeOverlay /> */}
     </SafeAreaProvider>
   )
 }
